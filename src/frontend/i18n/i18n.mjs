@@ -40,6 +40,8 @@ export const english = {
   "近期活动": "Recent activity",
   "年末活动": "Year-end activity",
   "最近 30 天": "Last 30 days",
+  "{0} 至 {1}": "{0} to {1}",
+  "该期间无统计覆盖，未知不记为零。": "No coverage for this period; unknown is not counted as zero.",
   "近 30 天已记录调用": "Recorded calls · 30 days",
   "近 30 天已记录采用": "Recorded adoptions · 30 days",
   "有记录天数": "Days with records",

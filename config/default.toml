@@ -6,17 +6,21 @@
 #   3. config/platforms/<platform>.toml   (optional, selected operating system)
 #   4. user file: <user config dir>/plugin-skill-manager/config.toml
 #        Windows: %APPDATA%   macOS: ~/Library/Application Support   Linux: $XDG_CONFIG_HOME or ~/.config
+#      paths.data_dir and host_cli.command in this shared file apply to Codex only; set them for
+#      another host in <user config dir>/plugin-skill-manager/hosts/<host>.toml (merged after it).
 #   5. environment: PSM__<SECTION>__<KEY>=value   (e.g. PSM__CAPTURE__INTERVAL_SECONDS=30)
-#      legacy aliases CODEX_SKILL_MANAGER_* keep working.
+#      legacy aliases CODEX_SKILL_MANAGER_* keep working for the Codex host only.
+# The host is chosen by --host <id> on the server command line, PSM__APP__HOST, or app.host below.
 # Every merged result is validated by src/backend/config/schema.mjs; an invalid value stops startup
 # with the offending key and layer.
 
 [app]
-host = "auto"                     # auto | codex | claude
+host = "auto"                     # auto (= codex) | codex | claude
 locale = "auto"                   # auto | en | zh
 
 [paths]
-data_dir = ""                     # empty = host default (codex: $CODEX_HOME/skill-manager/data-v1)
+data_dir = ""                     # empty = host default (codex: $CODEX_HOME/skill-manager/data-v1,
+                                  #   claude: $CLAUDE_CONFIG_DIR/plugin-skill-manager/data-v1)
 
 [features]
 # Force-disable a capability even when the host and platform support it.

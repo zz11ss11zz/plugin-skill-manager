@@ -46,6 +46,50 @@ body{background:var(--paper)}main{max-width:1040px}header{padding-bottom:16px;ma
 .calendar-counting summary:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
 .calendar-counting p{max-width:440px;line-height:1.7;margin:8px 0}
 .calendar-footer .activity-legend{flex-wrap:wrap;margin-left:auto}
+
+/* v0.5: hierarchy, focus, touch and narrow-sidebar refinements (palette unchanged). */
+:root{accent-color:var(--accent)}main{overflow-wrap:break-word}
+textarea{background:var(--paper);color:var(--ink);resize:vertical}
+.recent-heading,.daily-heading{flex-wrap:wrap}.recent-heading>.activity-caption{font-variant-numeric:tabular-nums}
+.calendar-scroll{overscroll-behavior-x:contain}
+.heat-today{outline:1.5px solid var(--ink);outline-offset:1px}
+.activity-metric>strong,.ranking-count,.report-count,.inventory-filters button,.report-filters button{font-variant-numeric:tabular-nums}
+.activity-metric>strong[title]{color:var(--muted);cursor:help}
+.activity-tabs button[aria-pressed=true]{font-weight:600}
+.activity-tabs button[aria-pressed=true]:hover:not(:disabled),.manager-switches .manager-actions button[aria-pressed=true]:hover:not(:disabled){background:var(--paper);border-color:transparent}
+.manager-nav button[aria-pressed=true]{font-weight:600}
+.manager-switches{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 18px;padding-bottom:14px;border-bottom:1px solid var(--line-soft)}
+.manager-switches .manager-actions{gap:2px;padding:3px;border-radius:8px;background:var(--surface)}
+.manager-switches .manager-sections{margin:0;padding:3px;border:0}
+.manager-switches .manager-actions button{min-height:30px;border-color:transparent;background:transparent;color:var(--muted)}
+.manager-switches .manager-actions button[aria-pressed=true]{background:var(--paper);color:var(--accent);border-color:transparent;box-shadow:0 1px 2px #0000000a;font-weight:600}
+.manager-switches .manager-actions button:not([aria-pressed=true]):hover:not(:disabled){color:var(--ink)}
+.manager-plan:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.manager-feedback{position:sticky;bottom:8px;z-index:3;margin:12px 0 0;padding:10px 14px;background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;box-shadow:0 2px 10px #0000001a}
+.manager-feedback[data-kind=working]{border-left-color:var(--input-line)}.manager-feedback[data-kind=failed]{border-left-color:#c28a42}
+.environment-health{overflow-wrap:anywhere}
+.environment-health>summary::after{content:"";display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;vertical-align:middle;background:var(--input-line)}
+.environment-health[data-status=none]>summary::after{content:none}
+.environment-health[data-status=ok]>summary::after{background:var(--accent)}
+.environment-health[data-status=warning]>summary::after,.environment-health[data-status=error]>summary::after{background:#c28a42}
+.environment-health[data-status=unknown]>summary::after{background:transparent;box-shadow:inset 0 0 0 1.5px var(--muted)}
+.health-intro{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 16px}
+.environment-health .health-intro p{flex:1 1 240px}
+.health-intro button{flex-shrink:0}
+.environment-health .health-time{margin-bottom:4px}
+.health-counts{display:flex;flex-wrap:wrap;gap:6px}
+.health-count{display:inline-flex;align-items:center;padding:2px 9px;border:1px solid var(--line);border-radius:999px;background:var(--paper);color:var(--ink);font-size:12px;line-height:18px;font-variant-numeric:tabular-nums}
+.health-count[data-status=error],.health-count[data-status=warning]{border-color:#c28a42;font-weight:600}
+.health-count[data-status=unknown]{border-style:dashed;border-color:var(--muted);font-weight:600}
+.health-count[data-status=none]{color:var(--muted);border-color:var(--line-soft)}
+.health-checks li[data-status=unknown]{border-left-style:dashed;border-left-color:var(--muted)}
+.health-checks p{overflow-wrap:anywhere}
+@media(max-width:420px){header{margin-bottom:18px;padding-bottom:12px}.activity-metrics{gap:8px}.activity-metric{padding-right:6px}.activity-metric>strong{font-size:22px}.manager-switches{gap:6px}.manager-nav{margin-bottom:18px}}
+/* Touch: larger targets without changing the fixed-width year calendar. */
+@media(pointer:coarse){button{min-height:40px}.activity-tabs button,.manager-switches .manager-actions button{min-height:38px}.observation-check{min-height:36px;padding:6px 10px}summary{padding:8px 0}input:not([type=checkbox]),select{min-height:40px}.entity-grid{grid-template-columns:repeat(auto-fill,28px);gap:6px}.entity-cell{width:28px;height:28px}}
+/* Touch hover sticks after a tap: keep data colours and the pinned ring meaningful. */
+@media(hover:none){.heat-cell:hover:not(:disabled):not(:focus-visible){outline:0}.heat-cell.heat-today:hover:not(:disabled):not(:focus-visible){outline:1.5px solid var(--ink)}.activity-bar:hover{background:transparent}.activity-bar:not([aria-pressed=true]):hover .bar-fill{background:var(--heat-3)}.bar-zero:not([aria-pressed=true]):hover .bar-fill{background:var(--line)}}
+@media(forced-colors:active){.heat-cell,.heat-swatch,.bar-fill,.ranking-fill,.environment-health>summary::after{forced-color-adjust:none}button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px}}
 </style></head><body><main>
 <header><small>PLUGIN &amp; SKILL MANAGER / LOCAL</small><h1>Plugin &amp; Skill Manager</h1><span id="app-version" style="display:block;font-size:12px;line-height:1.5;color:var(--muted)">版本 / Version <!-- APP_VERSION --></span><p>查看本地技能文件与来源证据。</p><section id="environment-health" aria-label="Environment health"></section></header>
 <section id="workspace-panel"></section>

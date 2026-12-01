@@ -49,6 +49,8 @@
 | --- | --- |
 | Codex 桌面端，本地执行 | 图形界面的目标宿主；Windows 安装与 MCP 检查已通过，原生侧栏交互尚未完整验证 |
 | Codex CLI | 已验证本地安装、注册及 MCP 工具；命令行不提供图形活动面板 |
+| Claude Code CLI | 已在 Docker 中用 Claude Code 2.1.329 从本地市场安装并连接 MCP。支持清单核对、调用方上报记录、备注、诊断与冗余报告。[构建与安装](#claude-code) |
+| Claude Desktop | 桌面扩展通过本地 MCP 服务提供图形面板。已验证扩展服务及浏览器中的 MCP Apps 交互。原生桌面窗口尚未验收。[桌面扩展说明](docs/distribution/CLAUDE_DESKTOP.md) |
 | ChatGPT 网页端／云端执行 | 本版不支持；未提供托管 MCP 地址或已配置的网页桥接服务 |
 | 其他桌面宿主／操作系统 | 本项目尚未验证 |
 
@@ -70,6 +72,32 @@ node install.mjs check
 检查结果应显示已安装并启用的 0.5.0 插件，且注册来源匹配。重开 Codex，再让助手打开 Plugin & Skill Manager 或运行本插件的 setup Skill。包内已经包含服务、界面与两个配套 Skill，无需 npm 安装或构建；保留解压目录。
 
 各版本回归与安装结果见验收记录。浏览器管理交互通过；原生桌面交互仍未完整验证。详见[验收记录](docs/VALIDATION.md)、[已知限制](docs/KNOWN_LIMITATIONS.md)和[升级与卸载](docs/DISTRIBUTION.md)。开发者仍可选择[源码安装](docs/LOCAL_SETUP.md)。
+
+## Claude Code
+
+Claude Code 原生插件需从源码构建：一个 stdio MCP 服务加 `skill-manager`、`setup` 两个 Skill，放在自建的本地插件市场中。需要 Node.js 20.18+、pnpm 与 Claude Code CLI 2.1.329+（支持 `claude plugin list --json`）。本地市场属于自行分发，不是 Claude 官方目录上架。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run build:claude                        # → dist/claude-plugin-<版本>/（目标目录须不存在）
+claude plugin marketplace add "$(pwd)/dist/claude-plugin-0.5.0"
+claude plugin install plugin-skill-manager@plugin-skill-manager-local
+claude plugin list --json                    # 应看到 plugin-skill-manager@plugin-skill-manager-local 且已启用
+node scripts/doctor.mjs --host claude --json --zh  # 只读诊断：不启动 MCP、不创建数据
+```
+
+重启 Claude Code，让它运行 Plugin & Skill Manager 的 setup 检查。单次会话试用、不安装：`claude --plugin-dir dist/claude-plugin-0.5.0/plugins/plugin-skill-manager`。源码目录中也可直接运行：`node src/server.mjs --host claude`（或设置 `PSM__APP__HOST=claude`）。卸载：`claude plugin uninstall plugin-skill-manager@plugin-skill-manager-local`，本地数据保留。
+
+| | Claude Code 下的行为 |
+| --- | --- |
+| 读取的 Skill | `$CLAUDE_CONFIG_DIR/skills/*/SKILL.md`（默认 `~/.claude`）及 `$CLAUDE_CONFIG_DIR/plugins/cache/<市场>/<插件>/<版本>/`（默认 `skills/` 加 manifest 的 `skills` 路径） |
+| 安装证据 | `claude plugin list --json`（含范围）；仅有缓存副本时仍为候选；各范围启用状态不一致时记为未知 |
+| 使用证据 | 只有调用方上报：`record_skill_use`、`record_plugin_calls`。不读取 Claude Code 会话记录，也不读取 Codex 会话日志 |
+| 存储 | `$CLAUDE_CONFIG_DIR/plugin-skill-manager/data-v1` 与 `…/archive`；首次启动创建空目录，从不导入 Codex 数据；拒绝使用属于其他宿主的数据目录 |
+| 工具 | 不提供 `configure_auto_capture`、`import_usage`、`query_activity_views`；结果同时以 JSON 文本返回（约 6 万字符上限，截断会明确标注） |
+| 归档 | 各平台均可预览；仅在已验收平台（Windows）且 `features.archive` 开启时执行移动 |
+
+配置：共享用户文件 `config.toml` 中的 `paths.data_dir` 与 `host_cli.command` 只作用于 Codex。Claude Code 请写在 `<用户配置目录>/plugin-skill-manager/hosts/claude.toml`，或设置 `PSM__HOST_CLI__COMMAND`（Windows 上可指向 `claude.exe` 的绝对路径；npm 的 `.cmd` 包装无法在不经 shell 的情况下启动）。Claude 宿主忽略 `CODEX_SKILL_MANAGER_*` 环境变量。
 
 ## 官方目录状态
 

@@ -91,4 +91,56 @@ test('bars and calendar share pinned dates, hover stays informational and back r
   if(future.startsWith(today.slice(0,4))){assert.match(cell(future).className,/heat-future/);assert.match(cell(future).title,/Future date/);}
   await render({skills:[],pluginCalls:null});
   assert.equal(find('activity-metrics').children[0].children[1].textContent,'—','unreadable data is never rendered as zero');
+  assert.ok(find('activity-metrics').children[0].children[1].title,'an unknown metric explains itself');
+});
+
+test('loading and failed panels are stated, and keyboard entry starts at today',async()=>{
+  class Element {
+    constructor(tag){this.tag=tag;this.children=[];this.listeners={};this.style={setProperty(){}};this.attributes={};}
+    append(...items){for(const item of items)item.parentNode=this;this.children.push(...items);}
+    get firstChild(){return this;}
+    replaceChildren(...items){this.children=items;}
+    setAttribute(name,value){this.attributes[name]=value;}
+    addEventListener(event,fn){this.listeners[event]=fn;}
+    checkValidity(){return true;}
+    focus(){this.focused=true;this.listeners.focus?.();}
+  }
+  const source=(await readFile(new URL('../src/frontend/views/activity.view.mjs',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace('export function','function');
+  const context=vm.createContext({document:{createElement:tag=>new Element(tag)},calendarDays,translator,activityIcon,safeActivityIcon});
+  vm.runInContext(source+'\nglobalThis.createPanel=createActivityPanel;',context);
+  let fail=true,serverInventory;
+  const model=createActivityViewModel({loadViews:async requests=>{if(fail)throw new Error('offline');return activityViews(serverInventory,requests);}});
+  const root=new Element('root'),panel=context.createPanel(root,'zh',undefined,model);
+  const all=e=>[e,...e.children.flatMap(all)];
+  const find=c=>all(root).find(e=>e.className===c);
+  serverInventory={skills:[]};
+  await panel(serverInventory);
+  assert.equal(find('activity-caption').hidden,false);
+  assert.equal(find('activity-caption').textContent,'统计暂不可读取，不将失败当作零。','a failed load is reported, not left blank');
+  for(const c of ['activity-metrics','recent-activity','calendar-scroll','entity-panel','activity-rankings']) assert.equal(find(c).hidden,true,c);
+  assert.equal(root.attributes['aria-busy'],'false');
+  assert.equal(find('activity-tabs').attributes.role,'group');
+
+  fail=false;
+  const today=new Date().toISOString().slice(0,10),year=today.slice(0,4);
+  serverInventory={skills:[],pluginCalls:{catalog:[{id:'github',name:'GitHub',detail:'fixture'}],coverage:{from:`${year}-01-01T00:00:00Z`,to:new Date().toISOString()},activity:{timeZone:'UTC',days:[{date:today,entries:[{id:'github',calls:1}]}]},period:{}}};
+  await panel(serverInventory);
+  assert.equal(find('activity-caption').hidden,true);
+  assert.equal(find('activity-metrics').hidden,false);
+  const cells=find('calendar-cells').children.filter(e=>e.tag==='button');
+  const cell=date=>cells.find(e=>e.title.startsWith(date));
+  assert.equal(cells.filter(e=>e.tabIndex===0).length,1,'one roving tab stop');
+  assert.equal(cell(today).tabIndex,0,'keyboard entry starts at today, not January 1');
+  assert.equal(cell(today).attributes['aria-current'],'date');
+  assert.match(cell(today).className,/heat-today/);
+  const bars=find('recent-plot').children;
+  assert.equal(bars.filter(e=>e.tabIndex===0).length,1);
+  assert.equal(bars.at(-1).tabIndex,0,'bar chart entry is the latest day');
+  const key=(button,name)=>button.listeners.keydown({key:name,preventDefault(){}});
+  key(cell(today),'Home');
+  assert.equal(cells[0].tabIndex,0);assert.ok(cells[0].focused);
+  key(cells[0],'End');
+  assert.equal(cell(today).tabIndex,0,'End returns to the latest date with data');
+  key(bars.at(-1),'Home');
+  assert.equal(bars[0].tabIndex,0);
 });

@@ -34,7 +34,7 @@ export function createInventoryService({ host, platform, queryPlugins, usageInde
         } catch { inventory.issues.push({ path: capture.collector.stateFile, reason: '自动采集失败，保留已有统计，请检查诊断状态' }); }
         try { inventory.captureStatus = await capture.info(); }
         catch { inventory.captureStatus = { enabled: null, lastError: '无法读取采集状态' }; }
-      } else inventory.captureStatus = { enabled: false, coverage: null, lastError: null };
+      } else inventory.captureStatus = { enabled: false, coverage: null, lastError: null, supported: host.capabilities?.has(CAPABILITIES.toolEvents) };
       // Restore persisted statistics after a service restart; never import chat logs on open.
       if (!usageSnapshot) {
         try { usageSnapshot = await usageIndex.query(inventory.skills, usagePeriod); }
@@ -50,6 +50,8 @@ export function createInventoryService({ host, platform, queryPlugins, usageInde
     } else { inventory.inventoryScope = 'management'; delete inventory.usage; }
     if (pluginSnapshot) inventory = host.applyPluginStatus(inventory, pluginSnapshot);
     inventory.managementSupported = platform.capabilities.has(CAPABILITIES.archive);
+    // Effective capability flags let callers explain absent features instead of reporting zeros.
+    inventory.host = { id: host.id, capabilities: [...platform.capabilities].sort() };
     try {
       const stored = await notes.read();
       inventory.notesAvailable = true;

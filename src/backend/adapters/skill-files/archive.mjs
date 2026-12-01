@@ -53,8 +53,9 @@ export async function moveDirectory(source, destination, sourceRoot, destination
 }
 
 export class ArchiveManager {
-  constructor({ roots = defaultRoots(), archiveRoot = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'skill-manager-archive'), move = moveDirectory, scan = scanInventory } = {}) {
-    this.roots = roots; this.archiveRoot = path.resolve(archiveRoot); this.move = move; this.scan = scan; this.plans = new Map();
+  // `canMove` is consulted before execution writes anything (records, archive directories, locks).
+  constructor({ roots = defaultRoots(), archiveRoot = path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'skill-manager-archive'), move = moveDirectory, scan = scanInventory, canMove = () => true } = {}) {
+    this.roots = roots; this.archiveRoot = path.resolve(archiveRoot); this.move = move; this.scan = scan; this.canMove = canMove; this.plans = new Map();
   }
   original(rootKey, name) {
     if (!['skills', 'agentSkills'].includes(rootKey) || !this.roots[rootKey] || typeof name !== 'string' || name.startsWith('.') || name !== path.basename(name) || /[\\/:]/.test(name)) throw new Error('不支持管理该技能位置');
@@ -121,6 +122,7 @@ export class ArchiveManager {
     const plan = this.plans.get(token);
     this.plans.delete(token);
     if (!plan || plan.expiresAt < Date.now()) throw new Error('预览已过期，请重新预览');
+    if (!this.canMove()) throw new Error('归档移动在当前平台或配置下未启用；预览不会修改文件');
     const root = this.roots[plan.rootKey];
     await directory(root);
     // Exclude configurations that place archives inside a skill search root.

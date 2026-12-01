@@ -56,7 +56,8 @@ export function createActivityViewModel({ loadViews, now = () => Date.now() }) {
 
     /** New inventory from the backend: cached views are stale. */
     async setInventory(inventory) {
-      store.set({ inventory, panels: new Map(), ranges: new Map() });
+      const source = inventory.captureStatus?.supported === false ? 'assistant-report' : state().source;
+      store.set({ inventory, source, panels: new Map(), ranges: new Map() });
       await loadYear(state().year);
       await loadRange();
     },

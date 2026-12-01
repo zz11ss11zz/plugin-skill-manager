@@ -49,6 +49,8 @@ Versioned local JSON stores keep activity, coverage, notes and recovery metadata
 | --- | --- |
 | Codex desktop with a local executor | Intended UI host; Windows installation and MCP checks passed. Native sidebar interaction remains incompletely verified. |
 | Codex CLI | Local installation, registration and MCP tools are tested; the CLI does not provide the graphical dashboard. |
+| Claude Code CLI | Local marketplace installation and MCP connectivity verified with Claude Code 2.1.329 in Docker. Supports inventory, caller-reported activity, notes, health checks and redundancy reports. [Build and install](#claude-code) |
+| Claude Desktop | The desktop extension serves an MCP Apps dashboard. Its local service and browser-hosted interactions have been verified. Native desktop rendering is unverified. [Desktop extension](docs/distribution/CLAUDE_DESKTOP.md) |
 | ChatGPT web / cloud execution | Not supported by this release. No hosted MCP endpoint or configured web bridge is included. |
 | Other desktop hosts / operating systems | Not verified by this project. |
 
@@ -70,6 +72,32 @@ node install.mjs check
 The check should show the installed 0.5.0 plugin with enabled set to true and a matching registered source. Reopen Codex, then ask it to open Plugin & Skill Manager or run the packaged setup Skill. The complete package includes the service, UI and both companion Skills. Keep the extracted folder in place; no npm install or build is required.
 
 Version-specific regression and installation results are recorded in the validation log. Browser management checks passed; native-desktop interaction remains unverified. See [validation](docs/VALIDATION.md), [known limitations](docs/KNOWN_LIMITATIONS.md), and [upgrade/uninstall](docs/DISTRIBUTION.md). Developers can still [install from source](docs/LOCAL_SETUP.md).
+
+## Claude Code
+
+A native Claude Code plugin is built from source: one stdio MCP server plus the `skill-manager` and `setup` Skills, inside a self-built local marketplace. Requires Node.js 20.18+, pnpm and Claude Code CLI 2.1.329+ (`claude plugin list --json`). A local marketplace is self-distribution, not an official Claude directory listing.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm run build:claude                        # → dist/claude-plugin-<version>/ (must not exist yet)
+claude plugin marketplace add "$(pwd)/dist/claude-plugin-0.5.0"
+claude plugin install plugin-skill-manager@plugin-skill-manager-local
+claude plugin list --json                    # expect plugin-skill-manager@plugin-skill-manager-local, enabled
+node scripts/doctor.mjs --host claude --json # read-only health check, no MCP start, no data created
+```
+
+Restart Claude Code and ask it to run the Plugin & Skill Manager setup check. For one session without installing: `claude --plugin-dir dist/claude-plugin-0.5.0/plugins/plugin-skill-manager`. From a source checkout the server also runs directly: `node src/server.mjs --host claude` (or `PSM__APP__HOST=claude`). Uninstall with `claude plugin uninstall plugin-skill-manager@plugin-skill-manager-local`; local data is kept.
+
+| | Claude Code behaviour |
+| --- | --- |
+| Skills read | `$CLAUDE_CONFIG_DIR/skills/*/SKILL.md` (default `~/.claude`) and `$CLAUDE_CONFIG_DIR/plugins/cache/<marketplace>/<plugin>/<version>/` (default `skills/` plus manifest `skills` paths) |
+| Installation evidence | `claude plugin list --json` with scope; a cached copy alone stays a candidate; enablement is unknown when scopes disagree |
+| Usage evidence | Caller-reported only: `record_skill_use`, `record_plugin_calls`. Claude Code transcripts and Codex session logs are not read |
+| Storage | `$CLAUDE_CONFIG_DIR/plugin-skill-manager/data-v1` and `…/archive`; first start creates an empty directory and never imports Codex data. A directory owned by another host is refused |
+| Tools | No `configure_auto_capture`, `import_usage` or `query_activity_views`; results are mirrored as JSON text (capped near 60k characters, truncation is marked) |
+| Archives | Preview everywhere; moves only where the platform passed acceptance (Windows) and `features.archive` is on |
+
+Configuration: `paths.data_dir` and `host_cli.command` in the shared user `config.toml` apply to Codex only. For Claude Code put them in `<user config dir>/plugin-skill-manager/hosts/claude.toml`, or set `PSM__HOST_CLI__COMMAND` (e.g. the absolute path of `claude.exe` on Windows, where npm `.cmd` shims cannot be spawned without a shell). `CODEX_SKILL_MANAGER_*` variables are ignored by the Claude host.
 
 ## Official directory status
 

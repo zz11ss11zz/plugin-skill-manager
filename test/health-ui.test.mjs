@@ -34,6 +34,10 @@ test('health panel is manual, prevents overlapping calls, preserves results on f
   assert.equal(button().disabled, false);
   assert.ok(all().some(e => e.textContent === 'Info · Capture settings'));
   assert.equal(all().find(e => e.tag === 'li').children[0].textContent, 'Unknown · CLI query', 'unresolved checks must appear before informational and healthy rows');
+  assert.deepEqual(all().filter(e => e.className === 'health-count').map(e => e.textContent), ['Action needed 0', 'Unknown 1', 'Attention 0'], 'counts stay visible, including zero');
+  const time = all().find(e => e.className === 'health-time');
+  assert.match(time.textContent, /^Checked: /); assert.ok(!time.textContent.includes('T00:00:00Z'), 'timestamp is shown in readable local form');
+  assert.equal(time.title, '2026-10-30T00:00:00Z', 'raw timestamp remains available');
   panel.setLocale('zh'); assert.ok(all().some(e => e.textContent === '说明 · 采集设置'));
   button().listeners.click(); reject(new Error('PRIVATE ERROR')); await flush();
   assert.ok(all().some(e => e.textContent?.includes('已有结果保留')));

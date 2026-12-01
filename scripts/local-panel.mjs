@@ -25,7 +25,7 @@ const http=createHttpServer(async(req,res)=>{
       let body='';for await(const chunk of req){body+=chunk;if(body.length>65536){res.writeHead(413).end();return;}}
       const params=JSON.parse(body);
       res.setHeader('Content-Type','application/json');
-      if(!['open_skill_manager','query_usage'].includes(params.name)){res.end(JSON.stringify({isError:true,content:[{type:'text',text:'此检查面板只开放扫描和查询，不执行修改。'}]}));return;}
+      if(!['open_skill_manager','query_usage','query_activity_views'].includes(params.name)){res.end(JSON.stringify({isError:true,content:[{type:'text',text:'此检查面板只开放扫描和查询，不执行修改。'}]}));return;}
       res.end(JSON.stringify(await client.callTool(params)));
     } else res.writeHead(404).end();
   }catch{res.writeHead(500).end('Local panel error');}
