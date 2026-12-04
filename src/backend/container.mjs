@@ -5,10 +5,10 @@ import { selectPlatform } from './adapters/platform/index.mjs';
 import { createHost } from './adapters/hosts/index.mjs';
 import { createJsonRepositories } from './adapters/storage/json-file/index.mjs';
 import { CaptureController } from './adapters/storage/json-file/capture-settings.mjs';
-import { ArchiveManager, treeSnapshot } from './adapters/skill-files/archive.mjs';
+import { ArchiveManager, treeSnapshot, moveDirectory } from './adapters/skill-files/archive.mjs';
 import { diagnoseEnvironment } from './adapters/diagnostics/environment.mjs';
 import { loadConfig } from './config/loader.mjs';
-import { CAPABILITIES } from './ports/platform.mjs';
+import { CAPABILITIES, resolveCapabilities } from './ports/platform.mjs';
 import { discoverComponents } from './adapters/skill-files/components.mjs';
 import { createProtection } from './domain/redundancy/protection.mjs';
 import { redundancyReport } from './application/redundancy.service.mjs';
@@ -19,26 +19,31 @@ import { createPluginStatusService, createUsageService, createRecordingService, 
  * @param {object} [options]
  * @param {object} [options.roots]               Skill roots override
  * @param {object} [options.config]              preloaded configuration
+ * @param {string} [options.hostId]              host id (e.g. from --host); ignored when config is given
  * @param {object} [options.platform]
  * @param {Record<string,string|undefined>} [options.env]
  * @param {object} [options.overrides]           adapter overrides: queryPlugins, usageIndex, archiveManager,
  *   skillNotes, adoptions, pluginCalls, presence, captureController, diagnosticOptions, host
  */
-export function createContainer({ roots, config, platform, env = process.env, overrides = {} } = {}) {
+export function createContainer({ roots, config, hostId, platform, env = process.env, overrides = {} } = {}) {
   platform ??= selectPlatform(process.platform, env);
-  config ??= loadConfig({ platform, env });
+  config ??= loadConfig({ platform, env, host: hostId });
   const host = overrides.host ?? createHost({ config, platform, env, roots });
-  const capabilities = new Set([...host.capabilities, ...platform.capabilities].filter(capability => {
-    const feature = { [CAPABILITIES.archive]: config.features.archive, [CAPABILITIES.toolEvents]: config.features.toolEvents, [CAPABILITIES.dashboard]: config.features.dashboard }[capability];
-    return feature !== false;
-  }));
+  const capabilities = resolveCapabilities(host.capabilities, platform.capabilities, {
+    [CAPABILITIES.archive]: config.features.archive, [CAPABILITIES.toolEvents]: config.features.toolEvents, [CAPABILITIES.dashboard]: config.features.dashboard,
+  });
   const repos = createJsonRepositories({ dataDir: host.dataDir, config, env });
   const adoptions = overrides.adoptions ?? repos.adoptions;
   const pluginCalls = overrides.pluginCalls ?? repos.pluginCalls;
   const notes = overrides.skillNotes ?? repos.notes;
   const presence = overrides.presence ?? repos.presence;
   const usageIndex = overrides.usageIndex ?? host.usageIndex;
-  const archives = overrides.archiveManager ?? new ArchiveManager({ roots: host.roots, archiveRoot: host.archiveRoot, scan: host.scanSkills });
+  // Moves are refused unless the effective capability set (platform acceptance + configuration) allows them.
+  const move = (source, destination, sourceRoot, destinationRoot) => {
+    if (!capabilities.has(CAPABILITIES.archive)) throw new Error('归档移动在当前平台或配置下未启用；预览不会修改文件');
+    return moveDirectory(source, destination, sourceRoot, destinationRoot, platform);
+  };
+  const archives = overrides.archiveManager ?? new ArchiveManager({ roots: host.roots, archiveRoot: host.archiveRoot, scan: host.scanSkills, move, canMove: () => capabilities.has(CAPABILITIES.archive) });
   const capture = overrides.captureController !== undefined ? overrides.captureController : null;
   const queryPlugins = overrides.queryPlugins ?? host.installedPlugins;
   const fileTree = { snapshot: (dir, includeEntries) => treeSnapshot(dir, includeEntries, { maxBytes: config.storage.limits.archive }), readFile: file => readFile(file) };
@@ -57,7 +62,7 @@ export function createServices(c, { managerIcon }) {
     recording: createRecordingService({ host: c.host, adoptions: c.adoptions, pluginCalls: c.pluginCalls, capture: c.capture }),
     notes: createNotesService({ host: c.host, notes: c.notes, inventory }),
     archive: createArchiveService({ archives: c.archives, inventory }),
-    health: createHealthService({ diagnose: () => diagnoseEnvironment({ ...c.diagnosticOptions, roots: c.host.roots, stores: { adoptions: c.adoptions, pluginCalls: c.pluginCalls, skillNotes: c.notes, usageIndex: c.usageIndex }, captureController: c.capture }) }),
+    health: createHealthService({ diagnose: () => diagnoseEnvironment({ profile: c.host.diagnosticProfile ?? null, capabilities: c.capabilities, ...c.diagnosticOptions, roots: c.host.roots, stores: { adoptions: c.adoptions, pluginCalls: c.pluginCalls, skillNotes: c.notes, usageIndex: c.usageIndex }, captureController: c.capture }) }),
     activity: createActivityService({ inventory }),
   };
 }
@@ -65,7 +70,8 @@ export function createServices(c, { managerIcon }) {
 /** Tool-event capture for a production process (started by main.mjs). */
 export function createCapture(c) {
   if (!c.capabilities.has(CAPABILITIES.toolEvents)) return null;
-  return new CaptureController(c.host.createToolEventCapture(c.pluginCalls), c.repos.captureSettings);
+  const collector = c.host.createToolEventCapture(c.pluginCalls);
+  return collector ? new CaptureController(collector, c.repos.captureSettings) : null;
 }
 
 /**

@@ -28,7 +28,7 @@ const http = createServer(async (req, res) => {
     else if (req.method === 'POST' && req.url === '/tool' && req.headers.origin === origin && req.headers['content-type'] === 'application/json') {
       let body = ''; for await (const chunk of req) { body += chunk; if (body.length > 65536) { res.writeHead(413).end(); return; } }
       const params = JSON.parse(body);
-      if (!['open_skill_manager', 'query_usage'].includes(params.name)) { res.writeHead(400).end(); return; }
+      if (!['open_skill_manager', 'query_usage', 'query_activity_views'].includes(params.name)) { res.writeHead(400).end(); return; }
       res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(await client.callTool(params)));
     } else res.writeHead(404).end();
   } catch { res.writeHead(500).end('Acceptance host error'); }

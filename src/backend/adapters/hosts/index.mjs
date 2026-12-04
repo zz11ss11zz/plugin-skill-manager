@@ -1,10 +1,13 @@
 // Host registry: maps a configured host id to its adapter factory.
 import { createCodexHost } from './codex/index.mjs';
+import { createClaudeHost } from './claude/index.mjs';
 
 const hosts = {
   codex: createCodexHost,
-  // claude: createClaudeHost — not implemented; requires verified directory layout and log format.
+  claude: createClaudeHost,
 };
+
+export const hostIds = Object.freeze(Object.keys(hosts));
 
 export function createHost(options) {
   const factory = hosts[options.config.app.host];

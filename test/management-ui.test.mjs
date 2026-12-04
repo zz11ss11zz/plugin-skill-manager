@@ -153,6 +153,51 @@ test('source summary groups personal roots, filters every category, and keeps to
   select('system'); assert.deepEqual(names(),[]); assert.equal(rows()[1].children[1].textContent,'0');
 });
 
+test('re-renders keep keyboard focus on the same control and reveal a new archive preview once', async () => {
+  let focused=null;
+  const all=e=>[e,...e.children.flatMap(all)];
+  class Element {
+    constructor(tag){this.tag=tag;this.children=[];this.listeners={};this.attributes={};}
+    append(...items){this.children.push(...items);}
+    replaceChildren(...items){this.children=items;}
+    setAttribute(k,v){this.attributes[k]=v;}
+    getAttribute(k){return this.attributes[k];}
+    addEventListener(event,fn){this.listeners[event]=fn;}
+    focus(){focused=this;}
+    contains(node){return all(this).includes(node);}
+    querySelector(selector){const [,name,value]=selector.match(/^\[([\w-]+)="(.*)"\]$/)||[];return all(this).find(e=>e.attributes[name]===value);}
+  }
+  const root=new Element('root');
+  const skill={id:'s',name:'sample',source:'用户技能',description:'Example',path:'/fixture/sample/SKILL.md',fingerprint:'f'};
+  const inventory={mode:'inventory',skills:[skill],notesAvailable:true,managementSupported:true,archives:[]};
+  const source=(await readFile(new URL('../src/frontend/views/management.view.mjs',import.meta.url),'utf8')).replace("import * as collection from './collection.mjs';", '').replace('export function','function');
+  const context=vm.createContext({collection,Date,document:{createElement:tag=>new Element(tag),createTextNode:text=>({textContent:text,children:[]}),querySelector:()=>new Element('section'),get activeElement(){return focused;}}});
+  vm.runInContext(source+'\nglobalThis.createPanel=createManagementPanel;',context);
+  const update=context.createPanel(root,createManagementViewModel({callTool:async call=>call.name==='preview_skill_archive'
+    ?{structuredContent:{mode:'management-plan',plan:{title:'sample',action:'archive',original:'/fixture/sample',destination:'/fixture/archive',files:1,bytes:1,token:'t1',expiresAt:Date.now()+60000}}}
+    :{structuredContent:inventory},onInventory:()=>{}}),'zh');
+  const find=label=>all(root).find(e=>e.tag==='button'&&e.textContent===label);
+  const flush=()=>new Promise(resolve=>setImmediate(resolve));
+  update(inventory);
+  find('管理').focus();find('管理').listeners.click();await flush();
+  assert.ok(all(root).includes(focused),'focus follows the rebuilt navigation button');
+  assert.equal(focused.attributes['data-focus-key'],'page:manage');
+  const switches=all(root).find(e=>e.className==='manager-switches');
+  assert.deepEqual(switches.children.map(e=>[e.attributes.role,e.attributes['aria-label']]),[['group','管理视图'],['group','清单类型']]);
+  find('技能').focus();find('技能').listeners.click();
+  assert.equal(focused.attributes['data-focus-key'],'kind:skills');assert.ok(all(root).includes(focused));
+  const personal=all(root).find(e=>e.attributes['data-source']==='personal');
+  personal.focus();personal.listeners.click();
+  assert.equal(focused.attributes['data-focus-key'],'source:personal');
+  find('预览归档').listeners.click();await flush();
+  assert.equal(focused.className,'manager-plan','a new preview is brought into view');
+  assert.notEqual(focused.textContent,'确认归档','the confirm button is never auto-focused');
+  const plan=focused;
+  find('技能').listeners.click();
+  assert.equal(focused,plan,'later renders do not re-announce the same preview');
+  assert.equal(all(root).find(e=>e.className==='manager-feedback').attributes['data-kind'],'done');
+});
+
 test('plugin inventory deduplicates IDs, separates old caches, preserves unknown and refreshes status', async () => {
   class Element {
     constructor(tag){this.tag=tag;this.children=[];this.listeners={};this.attributes={};}

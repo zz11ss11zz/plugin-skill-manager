@@ -22,7 +22,7 @@ try{
   const visibleText=await f.locator('body').innerText();
   if(english)assert.ok(!/[\u3400-\u9fff]/.test(visibleText), 'English preview has untranslated UI text');
   assert.equal(await f.locator('.activity-quality').isVisible(),false);
-  assert.ok((await f.locator('.source-tabs').innerText()).includes(t('分开统计','Counted separately')));
+  assert.equal(await f.locator('.source-tabs button').count(),2);
   const hostCount=await f.locator('.activity-metrics strong').first().innerText();
   await f.getByRole('button',{name:t('助手主动上报','Assistant reports'),exact:true}).click();
   assert.equal(await f.locator('.activity-quality').isVisible(),false);
@@ -73,7 +73,8 @@ try{
   await page.screenshot({animations:'disabled',path:path.join(output,'narrow.png')});
   checks.push('light/dark palette and 360px panel without whole-page overflow');
   await f.getByRole('button',{name:t('管理','Manage'),exact:true}).click();
-  await f.locator('.source-summary').waitFor();
+  await f.getByRole('button',{name:t('技能','Skills'),exact:true}).click();
+  await f.locator('.source-choice').first().waitFor();
   assert.ok(await f.getByRole('button',{name:english?/^Personal skills,/:/^个人技能，/}).count());
   checks.push('existing Manage/source navigation remains available');
   assert.deepEqual(errors,[]);

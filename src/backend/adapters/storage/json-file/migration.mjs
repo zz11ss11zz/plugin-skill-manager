@@ -50,20 +50,32 @@ async function validate(dir) {
   if (state.version === 2 && !state.coverage) throw new Error('迁移索引缺少覆盖信息');
 }
 
+// Receipts written before multi-host support carry no host and belong to Codex.
+export const receiptOwner = receipt => typeof receipt?.host === 'string' ? receipt.host : 'codex';
+
 // Publication is one directory rename: a failed or interrupted copy is never live data.
 // Stop the old service before migrating; its writers honor the same per-file locks.
+// `source: null` initializes an empty directory without importing anything (non-Codex hosts).
+// `host` records the owning host in a new receipt and refuses a directory owned by another host.
 export async function initializeData({
   target = dataDirectory(),
   source = process.env.CODEX_SKILL_MANAGER_LEGACY_DIR || locations.legacyDataDir,
   explicitSource = Boolean(process.env.CODEX_SKILL_MANAGER_LEGACY_DIR),
   trustedLinks = selectPlatform().trustedSystemLinks,
+  host = undefined,
 } = {}) {
-  if (!path.isAbsolute(target) || !path.isAbsolute(source)) throw new Error('数据和迁移来源必须是绝对路径');
-  target = path.normalize(target); source = path.normalize(source);
+  const migrate = source !== null;
+  if (!migrate) explicitSource = false;
+  if (!path.isAbsolute(target) || (migrate && !path.isAbsolute(source))) throw new Error('数据和迁移来源必须是绝对路径');
+  target = path.normalize(target);
   const compare = value => process.platform === 'win32' ? value.toLowerCase() : value;
-  const targetKey = compare(target), sourceKey = compare(source);
-  if (targetKey === sourceKey || targetKey.startsWith(sourceKey + path.sep) || sourceKey.startsWith(targetKey + path.sep)) throw new Error('迁移来源与目标不能相同或嵌套');
-  await directory(target, trustedLinks); await directory(source, trustedLinks);
+  const targetKey = compare(target);
+  let sourceKey = null;
+  if (migrate) {
+    source = path.normalize(source); sourceKey = compare(source);
+    if (targetKey === sourceKey || targetKey.startsWith(sourceKey + path.sep) || sourceKey.startsWith(targetKey + path.sep)) throw new Error('迁移来源与目标不能相同或嵌套');
+  }
+  await directory(target, trustedLinks); if (migrate) await directory(source, trustedLinks);
   await mkdir(path.dirname(target), { recursive: true });
   const lockPath = `${target}.migration.lock`;
   let lock;
@@ -75,10 +87,11 @@ export async function initializeData({
     if (await stat(target)) {
       const receipt = JSON.parse(await readFile(path.join(target, 'migration.json'), 'utf8'));
       if (receipt.version !== 1 || !Array.isArray(receipt.files)) throw new Error('持久目录迁移记录无效，拒绝覆盖');
+      if (host && receiptOwner(receipt) !== host) throw new Error('数据目录属于其他宿主；拒绝共用，请为当前宿主使用独立数据目录');
       if (explicitSource && compare(receipt.source || '') !== sourceKey) throw new Error('持久目录已初始化自其他来源；拒绝自动合并，请使用新的测试目录');
       return { directory: target, migrated: false, receipt };
     }
-    const exists = await stat(source);
+    const exists = migrate ? await stat(source) : null;
     if (explicitSource && !exists) throw new Error('指定的旧数据目录不存在');
     if (exists) {
       for (const name of files) {
@@ -90,7 +103,7 @@ export async function initializeData({
     await mkdir(staging); staged = true;
     await mkdir(path.join(staging, 'migration-backup'));
     const copied = [];
-    for (const name of files) {
+    for (const name of exists ? files : []) {
       const file = path.join(source, name), info = await stat(file);
       if (!info) continue;
       const limit = name === 'usage-index.json' ? 64 : name === 'skill-notes.json' ? 4 : 32;
@@ -100,7 +113,7 @@ export async function initializeData({
       copied.push({ name, sha256: hash(bytes), bytes: bytes.length });
     }
     await validate(staging);
-    const receipt = { version: 1, source: exists ? source : null, createdAt: new Date().toISOString(), files: copied };
+    const receipt = { version: 1, source: exists ? source : null, createdAt: new Date().toISOString(), files: copied, ...(host ? { host } : {}) };
     await writeFile(path.join(staging, 'migration.json'), JSON.stringify(receipt, null, 2), { flag: 'wx', mode: 0o600 });
     await publishDataDirectory(staging, target); staged = false;
     return { directory: target, migrated: copied.length > 0, receipt };

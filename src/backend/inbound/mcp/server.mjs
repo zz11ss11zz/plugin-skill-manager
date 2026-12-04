@@ -11,6 +11,7 @@ import { appIcon, sidebarIcon } from './resources/app-icon.mjs';
 import { routes } from './routes.mjs';
 import { mountRoutes } from './router.mjs';
 import { createControllers } from './controllers/index.mjs';
+import { CAPABILITIES } from '../../ports/platform.mjs';
 
 /**
  * @param {object} [roots]     Skill roots override (tests, previews); defaults come from the host adapter
@@ -21,8 +22,9 @@ export function createServer(roots, overrides = {}) {
   const container = given ?? createContainer({ roots, config, overrides: adapters });
   const services = createServices(container, { managerIcon: appIcon.src });
   const server = new McpServer({ name: 'plugin-skill-manager', version: packageInfo.version, icons: [sidebarIcon] });
-  const dashboardUri = registerDashboard(server, dashboardFile, bundledDashboard, container.host.ui.resourceDomains);
+  // Hosts without MCP Apps rendering (Claude Code) get no dashboard resource and no UI metadata.
+  const dashboardUri = container.capabilities.has(CAPABILITIES.dashboard) ? registerDashboard(server, dashboardFile, bundledDashboard, container.host.ui.resourceDomains) : null;
   mountRoutes(server, { routes, controllers: createControllers(services), capabilities: container.capabilities, hostUi: container.host.ui,
-    dashboardUri, config: container.config, captureEnabled: Boolean(container.capture), outputs });
+    dashboardUri, config: container.config, captureEnabled: Boolean(container.capture), hostId: container.host.id, outputs });
   return server;
 }

@@ -30,7 +30,7 @@ export function createActivityPanel(root, locale = 'zh', checkInventory, vm) {
   };
   const heading = node('div', undefined, 'activity-heading');
   const title = node('h2', t("插件工具调用"));
-  const tabs = node('div', undefined, 'activity-tabs'); tabs.setAttribute('aria-label', t("活动类型"));
+  const tabs = node('div', undefined, 'activity-tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', t("活动类型"));
   const skillButton = node('button', 'Skill'), pluginButton = node('button', t("插件"));
   for (const button of [pluginButton, skillButton]) { button.type = 'button'; tabs.append(button); }
   skillButton.addEventListener('click', () => { const loading = vm.selectKind('skills'); render(); return after(loading); });
@@ -39,7 +39,7 @@ export function createActivityPanel(root, locale = 'zh', checkInventory, vm) {
   yearSelect.addEventListener('change', () => { const next = Number(yearSelect.value); dateFrom.value = `${next}-01-01`; dateTo.value = `${next}-12-31`; const loading = vm.selectYear(next); render(); return after(loading); });
   heading.append(title, tabs, yearSelect);
   const sourceTabs = node('div', undefined, 'activity-tabs source-tabs');
-  sourceTabs.setAttribute('aria-label', t('记录来源'));
+  sourceTabs.setAttribute('role', 'group'); sourceTabs.setAttribute('aria-label', t('记录来源'));
   const hostButton = node('button', t('宿主自动采集')), reportButton = node('button', t('助手主动上报'));
   for (const [button, source] of [[hostButton, 'host-event'], [reportButton, 'assistant-report']]) {
     button.type = 'button'; sourceTabs.append(button);
@@ -88,6 +88,19 @@ export function createActivityPanel(root, locale = 'zh', checkInventory, vm) {
   entityPanel.append(entityHeading, entityCaption, entityGrid, entityTip);
   const note = node('p', undefined, 'activity-note');
   root.append(heading, sourceTabs, quality, caption, metrics, recent, yearHeading, scroll, calendarFooter, tooltip, dailyPanel, entityPanel, rankings, note);
+  // Sections that only make sense once a backend panel exists; hidden while loading or unreadable.
+  const dataSections = [metrics, recent, yearHeading, scroll, calendarFooter, tooltip, note];
+  let scrolledFor = '', revealedPin = null;
+  // Narrow hosts scroll the year calendar horizontally: keep the anchor date in view (not January).
+  const revealCalendarDate = (dates, date) => {
+    const width = scroll.clientWidth, index = dates.indexOf(date);
+    if (!width || index < 0) return false;
+    const gutter = 39, step = 15, left = scroll.scrollLeft || 0, x = gutter + Math.floor(index / 7) * step;
+    if (x - gutter < left) scroll.scrollLeft = Math.max(0, x - gutter - 2 * step);
+    else if (x + step > left + width) scroll.scrollLeft = x + 3 * step - width;
+    return true;
+  };
+  const moveFocus = (list, from, to) => { const next = list[Math.min(list.length - 1, Math.max(0, to))]; if (!next) return; from.tabIndex = -1; next.tabIndex = 0; next.focus(); };
   function renderGrid(grid, tip, ranked, label) {
     grid.replaceChildren();
     tip.textContent = t("悬停或聚焦格子查看名称与次数。");
@@ -105,12 +118,22 @@ export function createActivityPanel(root, locale = 'zh', checkInventory, vm) {
   }
   function render(focusAfter) {
     const panel = vm.panel();
-    if (!current || !panel) return;
+    if (!current) return;
+    root.setAttribute('aria-busy', String(Boolean(vm.state.loading)));
+    for (const section of dataSections) section.hidden = !panel;
+    if (!panel) {
+      // Loading or failed: say so instead of leaving empty headings or a stale year on screen.
+      caption.hidden = false;
+      caption.textContent = vm.state.error ? t("统计暂不可读取，不将失败当作零。") : t("正在读取统计…");
+      for (const section of [sourceTabs, quality, dailyPanel, entityPanel, rankings]) section.hidden = true;
+      return;
+    }
     const { kind, metric, year, pinnedDate, source: callSource } = vm.state;
     skillButton.setAttribute('aria-pressed', String(kind === 'skills')); pluginButton.setAttribute('aria-pressed', String(kind === 'plugins'));
     const adopting = metric === 'adoptions', calling = metric === 'calls';
     title.textContent = calling ? t("插件工具调用") : t("助手报告的 Skill 采用");
     sourceTabs.hidden = !calling || !panel.sourcesAvailable;
+    hostButton.hidden = current?.captureStatus?.supported === false;
     sourceTabs.setAttribute('aria-label', t('记录来源'));
     hostButton.textContent = t('宿主自动采集'); reportButton.textContent = t('助手主动上报');
     hostButton.setAttribute('aria-pressed', String(callSource === 'host-event'));
@@ -127,11 +150,15 @@ export function createActivityPanel(root, locale = 'zh', checkInventory, vm) {
     clearDay.textContent = t("返回全部");
     yearHeading.textContent = t("年度足迹");
     recentTitle.textContent = year === Number(today.slice(0,4)) ? t("近期活动") : t("年末活动");
-    recentScope.textContent = t("最近 30 天");
+    // Past years (and early January) do not show "the last 30 days": name the actual window.
+    const recentDates = recentView.dates || [];
+    recentScope.textContent = (year === Number(today.slice(0,4)) && recentDates.length >= 30) || !recentDates.length ? t("最近 30 天") : t("{0} 至 {1}", recentDates[0], recentDates[recentDates.length - 1]);
     metrics.replaceChildren();
+    const known = recentView.ready && recentView.coverage?.hasOverlap;
     for (const [name, value] of [[calling ? t("近 30 天已记录调用") : t("近 30 天已记录采用"),recentView.total], [t("有记录天数"),recentView.activeDays], [calling ? t("有调用的插件") : t("有采用的 Skill"),recentView.usedItems]]) {
-      const item = node('div', undefined, 'activity-metric');
-      item.append(node('span', name), node('strong', recentView.ready && recentView.coverage.hasOverlap ? String(value) : '—'));
+      const item = node('div', undefined, 'activity-metric'), figure = node('strong', known ? String(value) : '—');
+      if (!known) figure.title = recentView.ready ? t("该期间无统计覆盖，未知不记为零。") : t("统计暂不可读取，不将失败当作零。");
+      item.append(node('span', name), figure);
       metrics.append(item);
     }
     tooltip.textContent = t("将鼠标移到日期上，或用键盘选择日期查看使用量。");
@@ -154,9 +181,13 @@ export function createActivityPanel(root, locale = 'zh', checkInventory, vm) {
       const date = dates.slice(col * 7, col * 7 + 7).find(Boolean), month = date?.slice(5, 7);
       months.append(node('span', month !== lastMonth ? (locale === 'en' ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(month)-1] : t("{0}月", Number(month))) : '')); lastMonth = month;
     }
-    const cells = node('div', undefined, 'calendar-cells'); cells.setAttribute('aria-label', t("{0} 年每日{1}", year, label));
+    const cells = node('div', undefined, 'calendar-cells'); cells.setAttribute('role', 'group'); cells.setAttribute('aria-label', t("{0} 年每日{1}", year, label));
     const maximum = Math.max(1, ...view.days.values());
     const buttons = [], dateButtons = new Map(), barButtons = new Map(), datePreviews = new Map();
+    // Keyboard entry point and scroll anchor: the pinned date, else today clamped to the selected year.
+    const yearStart = `${year}-01-01`, yearEnd = `${year}-12-31`;
+    const latest = today < yearStart ? yearStart : today > yearEnd ? yearEnd : today;
+    const anchor = pinnedDate && pinnedDate.startsWith(`${year}-`) ? pinnedDate : latest;
     let restorePinned;
     const markPinned = () => {
       for (const [date, button] of [...dateButtons, ...barButtons]) {
@@ -170,7 +201,8 @@ export function createActivityPanel(root, locale = 'zh', checkInventory, vm) {
       const count = future ? 0 : view.days.get(date) || 0;
       const unknown = panel.dayStatus[date] === 'unknown';
       const level = count ? Math.min(4, Math.max(1, Math.ceil(4 * count / maximum))) : 0;
-      const button = node('button', undefined, `heat-cell ${future ? 'heat-future' : unknown ? 'heat-unknown' : `level-${level}`}`); button.type = 'button'; button.tabIndex = buttons.length ? -1 : 0;
+      const button = node('button', undefined, `heat-cell ${future ? 'heat-future' : unknown ? 'heat-unknown' : `level-${level}`}${date === today ? ' heat-today' : ''}`); button.type = 'button'; button.tabIndex = date === anchor ? 0 : -1;
+      if (date === today) button.setAttribute('aria-current', 'date');
       const description = `${date}：${future ? t("未来日期") : unknown ? t("无覆盖或未查询，不能判断使用量") : t("{0} 次{1}", count, label)}`;
       button.title = description; button.setAttribute('aria-label', description);
       dateButtons.set(date, button);
@@ -209,10 +241,10 @@ export function createActivityPanel(root, locale = 'zh', checkInventory, vm) {
       });
       if (pinnedDate === date) restorePinned = show;
       button.addEventListener('keydown', event => {
-        const delta = { ArrowRight: 7, ArrowLeft: -7, ArrowDown: 1, ArrowUp: -1 }[event.key];
-        if (delta === undefined) return;
-        event.preventDefault(); const index = buttons.indexOf(button), next = buttons[Math.min(buttons.length - 1, Math.max(0, index + delta))];
-        button.tabIndex = -1; next.tabIndex = 0; next.focus();
+        const index = buttons.indexOf(button);
+        const target = { ArrowRight: index + 7, ArrowLeft: index - 7, ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: buttons.indexOf(dateButtons.get(latest)) }[event.key];
+        if (target === undefined) return;
+        event.preventDefault(); moveFocus(buttons, button, target);
       });
       buttons.push(button); cells.append(button);
     }
@@ -225,18 +257,20 @@ export function createActivityPanel(root, locale = 'zh', checkInventory, vm) {
     }
     calendar.append(weekdays);
     recentChart.replaceChildren();
-    recentChart.setAttribute('aria-label', t("每日活动柱图"));
+    recentChart.setAttribute('role', 'group'); recentChart.setAttribute('aria-label', t("每日活动柱图"));
     recentChart.style.setProperty('--days', Math.max(1,recentView.dates.length));
     const peak = Math.max(2,2*Math.ceil(Math.max(0,...recentView.days.values())/2));
     const yAxis = node('div', undefined, 'recent-yaxis');
     yAxis.append(node('span',String(peak)),node('span',String(Math.round(peak/2))),node('span','0'));
     const plot = node('div',undefined,'recent-plot'), xAxis = node('div',undefined,'recent-xaxis');
     const recentButtons = [];
+    const barAnchor = recentView.dates.includes(pinnedDate) ? pinnedDate : recentView.dates[recentView.dates.length - 1];
     recentView.dates.forEach((date,index) => {
       const count = recentView.days.get(date) || 0;
       const unknown = panel.dayStatus[date] === 'unknown';
       const button = node('button',undefined,'activity-bar'+(unknown?' bar-unknown':count?'':' bar-zero')); button.type='button';
-      button.tabIndex = index ? -1 : 0;
+      button.tabIndex = date === barAnchor ? 0 : -1;
+      if (date === today) button.setAttribute('aria-current', 'date');
       const description = dateButtons.get(date)?.title || date;
       button.title=description;button.setAttribute('aria-label',description);
       const fill=node('span',undefined,'bar-fill');
@@ -244,8 +278,8 @@ export function createActivityPanel(root, locale = 'zh', checkInventory, vm) {
       for (const event of ['mouseenter','focus']) button.addEventListener(event,()=>{ tooltip.textContent=description; if(!pinnedDate) datePreviews.get(date)?.(); });
       button.addEventListener('click',()=>{vm.togglePin(date);render({date,chart:'bar'});});
       button.addEventListener('keydown',event=>{
-        const delta={ArrowRight:1,ArrowLeft:-1,ArrowUp:1,ArrowDown:-1}[event.key];if(delta===undefined)return;
-        event.preventDefault();const next=recentButtons[Math.min(recentButtons.length-1,Math.max(0,index+delta))];button.tabIndex=-1;next.tabIndex=0;next.focus();
+        const target={ArrowRight:index+1,ArrowLeft:index-1,ArrowUp:index+1,ArrowDown:index-1,Home:0,End:recentButtons.length-1}[event.key];if(target===undefined)return;
+        event.preventDefault();moveFocus(recentButtons,button,target);
       });
       barButtons.set(date,button);recentButtons.push(button);plot.append(button);
       if(index===0 || index===recentView.dates.length-1 || (index%7===0 && index<recentView.dates.length-3)) {
@@ -255,6 +289,10 @@ export function createActivityPanel(root, locale = 'zh', checkInventory, vm) {
     recentChart.append(yAxis,plot,xAxis);
     markPinned();
     if (restorePinned) restorePinned();
+    // First view of a year shows the anchor; later, only a newly pinned date (e.g. from a bar) is revealed.
+    if (scrolledFor !== String(year)) { if (revealCalendarDate(dates, anchor)) scrolledFor = String(year); }
+    else if (pinnedDate && pinnedDate !== revealedPin) revealCalendarDate(dates, pinnedDate);
+    revealedPin = pinnedDate;
     entityTitle.textContent = t("{0}使用量排序", kind === 'plugins' ? t("插件") : 'Skill');
     for (const input of [dateFrom, dateTo]) { input.min = `${year}-01-01`; input.max = `${year}-12-31`; }
     const validRange = dateFrom.value && dateTo.value && dateFrom.value <= dateTo.value && dateFrom.checkValidity() && dateTo.checkValidity();

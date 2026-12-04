@@ -4,10 +4,20 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { acquireAdoptionLock } from './lock.mjs';
 
+function matchesTool(plugin, tool) {
+  if (!/^[A-Za-z0-9_-]+$/.test(tool)) return false;
+  const directPrefixes = [`mcp__codex_apps__${plugin}_`, `mcp__${plugin}__`];
+  if (directPrefixes.some(prefix => tool.startsWith(prefix) && tool.length > prefix.length)) return true;
+  const prefix = `mcp__plugin_${plugin}_`;
+  if (!tool.startsWith(prefix)) return false;
+  const parts = tool.slice(prefix.length).split('__');
+  return parts.length === 2 && parts.every(Boolean);
+}
+
 const validCall = c => c && typeof c.id === 'string' && /^[A-Za-z0-9_-]{16,160}$/.test(c.id) &&
   typeof c.plugin === 'string' && /^[a-z0-9][a-z0-9_-]{0,79}$/.test(c.plugin) &&
   typeof c.tool === 'string' && c.tool.length <= 240 &&
-  [`mcp__codex_apps__${c.plugin}_`, `mcp__${c.plugin}__`].some(prefix => c.tool.startsWith(prefix) && c.tool.length > prefix.length) && /^[A-Za-z0-9_]+$/.test(c.tool);
+  matchesTool(c.plugin, c.tool);
 const same = (a,b) => a.plugin === b.plugin && a.tool === b.tool;
 
 export class PluginCalls {

@@ -20,4 +20,27 @@ export const CAPABILITIES = Object.freeze({
   archive: 'archive',            // move user Skill directories into a recoverable archive
   toolEvents: 'tool_events',     // read host tool-call events from local logs
   dashboard: 'dashboard',        // render the MCP Apps dashboard
+  sessionSignals: 'session_signals', // import historical Skill signals from host session logs
 });
+
+// Who must support a capability before it is offered. A host-scoped capability is only available
+// when the host adapter declares it (a platform cannot grant log capture to a host without logs);
+// a platform-scoped one only when the operating-system adapter declares it. Both = both required.
+/** @type {ReadonlySet<string>} */
+const HOST_SCOPED = new Set([CAPABILITIES.toolEvents, CAPABILITIES.dashboard, CAPABILITIES.sessionSignals]);
+/** @type {ReadonlySet<string>} */
+const PLATFORM_SCOPED = new Set([CAPABILITIES.archive, CAPABILITIES.toolEvents, CAPABILITIES.dashboard]);
+
+/**
+ * Effective capabilities of a host running on a platform, minus anything disabled by configuration.
+ * @param {Set<string>} hostCapabilities
+ * @param {Set<string>} platformCapabilities
+ * @param {Record<string, boolean|undefined>} [disabled]  capability → false when force-disabled
+ * @returns {Set<string>}
+ */
+export function resolveCapabilities(hostCapabilities, platformCapabilities, disabled = {}) {
+  return new Set([...hostCapabilities, ...platformCapabilities].filter(capability =>
+    (!PLATFORM_SCOPED.has(capability) || platformCapabilities.has(capability))
+    && (!HOST_SCOPED.has(capability) || hostCapabilities.has(capability))
+    && disabled[capability] !== false));
+}

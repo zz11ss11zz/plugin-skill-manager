@@ -55,7 +55,8 @@ function environmentLayer(env) {
   return layer;
 }
 
-// Environment variables used by earlier releases remain supported.
+// Environment variables used by earlier (Codex-only) releases remain supported for the Codex host.
+// Other hosts ignore them so a Codex CLI path or data directory can never redirect their state.
 function legacyLayer(env) {
   const layer = {};
   if (env.CODEX_SKILL_MANAGER_CLI) setPath(layer, ['hostCli', 'command'], env.CODEX_SKILL_MANAGER_CLI);
@@ -63,6 +64,23 @@ function legacyLayer(env) {
   if (env.CODEX_SKILL_MANAGER_AUTO_CAPTURE !== undefined) setPath(layer, ['capture', 'enabled'], env.CODEX_SKILL_MANAGER_AUTO_CAPTURE === '1');
   if (env.CODEX_SKILL_MANAGER_CAPTURE_INTERVAL_SECONDS !== undefined) setPath(layer, ['capture', 'intervalSeconds'], Number(env.CODEX_SKILL_MANAGER_CAPTURE_INTERVAL_SECONDS));
   return layer;
+}
+
+// Keys in the shared user file that name host-specific locations. They predate multi-host support
+// and keep applying to Codex; other hosts take them from their own hosts/<id>.toml user file.
+function withoutHostSpecific(layer) {
+  const out = { ...layer };
+  if (isPlain(out.paths)) { const { dataDir, ...rest } = out.paths; out.paths = rest; }
+  if (isPlain(out.hostCli)) { const { command, ...rest } = out.hostCli; out.hostCli = rest; }
+  return out;
+}
+
+function readUserLayer(file) {
+  try { return parseLayer(readFileSync(file, 'utf8'), file); }
+  catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error instanceof ConfigError ? error : new ConfigError(error.message, file);
+  }
 }
 
 /**
@@ -82,10 +100,12 @@ export function loadConfig({ platform, env = process.env, host, userFile, overri
     return parseLayer(text, rel);
   };
   let merged = required('default.toml');
-  const environment = environmentLayer(env), legacy = legacyLayer(env);
+  const environment = environmentLayer(env);
   const requestedHost = host || overrides.app?.host || environment.app?.host || merged.app.host;
-  const hostId = requestedHost === 'auto' ? 'codex' : requestedHost;  // only Codex is implemented
-  if (!/^[a-z0-9-]+$/.test(hostId)) throw new ConfigError(`invalid host id "${hostId}"`);
+  // "auto" keeps the historical default; Claude Code packages pass --host claude explicitly.
+  const hostId = requestedHost === 'auto' ? 'codex' : requestedHost;
+  if (typeof hostId !== 'string' || !/^[a-z0-9-]+$/.test(hostId)) throw new ConfigError(`invalid host id "${hostId}"`);
+  const legacy = hostId === 'codex' ? legacyLayer(env) : {};
   merged = merge(merged, required(`hosts/${hostId}.toml`));
   const platformText = platform ? readShipped(`platforms/${platform.id}.toml`) : null;
   if (platformText !== null) merged = merge(merged, parseLayer(platformText, `platforms/${platform.id}.toml`));
@@ -95,8 +115,11 @@ export function loadConfig({ platform, env = process.env, host, userFile, overri
 
   const userPath = userFile === undefined ? (platform ? path.join(platform.userConfigDir('plugin-skill-manager'), 'config.toml') : null) : userFile;
   if (userPath) {
-    try { merged = merge(merged, parseLayer(readFileSync(userPath, 'utf8'), userPath)); }
-    catch (error) { if (error.code !== 'ENOENT') throw error instanceof ConfigError ? error : new ConfigError(error.message, userPath); }
+    const shared = readUserLayer(userPath);
+    if (shared) merged = merge(merged, hostId === 'codex' ? shared : withoutHostSpecific(shared));
+    // Optional per-host user file: <user config dir>/plugin-skill-manager/hosts/<host>.toml
+    const hostFile = readUserLayer(path.join(path.dirname(userPath), 'hosts', `${hostId}.toml`));
+    if (hostFile) merged = merge(merged, hostFile);
   }
   merged = merge(merge(merge(merged, legacy), environment), overrides);
   merged.app.host = hostId;

@@ -1,9 +1,14 @@
-# Claude host defaults — placeholder. The adapter is not implemented yet; these values must be
-# verified against official Claude documentation and a real installation before use.
+# Claude Code host defaults. Only host-specific values belong here.
+#
+# Layout read by the adapter (src/backend/adapters/hosts/claude/):
+#   $CLAUDE_CONFIG_DIR/skills/<name>/SKILL.md                                personal Skills
+#   $CLAUDE_CONFIG_DIR/plugins/cache/<marketplace>/<plugin>/<version>/       cached plugin copies
+# Installed/enabled state comes from `claude plugin list --json` (Claude Code CLI 2.1.329+).
+# This manager's own data is written only below data_subdir / archive_subdir; never into Codex paths.
 
 [host]
 id = "claude"
-home_env = "CLAUDE_CONFIG_DIR"
+home_env = "CLAUDE_CONFIG_DIR"    # environment variable that overrides the Claude configuration directory
 home_default = "~/.claude"
 data_subdir = "plugin-skill-manager/data-v1"
 archive_subdir = "plugin-skill-manager/archive"
@@ -11,7 +16,14 @@ archive_subdir = "plugin-skill-manager/archive"
 [host_cli]
 command = "claude"
 
+[features]
+# Claude Code exposes no local tool-event log to this manager and its terminal UI does not render
+# MCP Apps; the host adapter already omits both, this keeps the configuration explicit.
+tool_events = false
+dashboard = false
+
 [redundancy.protected]
+# Claude Code ships no bundled plugins; nothing is exempt from candidate review by default.
 name_prefixes = []
 marketplaces = []
 curated_marketplace = ""

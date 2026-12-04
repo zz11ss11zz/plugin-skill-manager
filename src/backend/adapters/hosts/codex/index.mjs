@@ -24,7 +24,7 @@ export function createCodexHost({ config, platform, env = process.env, roots }) 
   const cli = { cli: config.hostCli.command || 'codex', env, timeoutMs: config.hostCli.timeoutMs, maxOutputBytes: config.hostCli.maxOutputBytes, spawnOptions: platform.spawnOptions };
   return {
     id: 'codex',
-    capabilities: new Set([CAPABILITIES.toolEvents, CAPABILITIES.dashboard]),
+    capabilities: new Set([CAPABILITIES.toolEvents, CAPABILITIES.dashboard, CAPABILITIES.sessionSignals]),
     roots: skillRoots,
     dataDir: layout.dataDir,
     archiveRoot: layout.archiveRoot,
@@ -36,5 +36,8 @@ export function createCodexHost({ config, platform, env = process.env, roots }) 
     ui: codexUi,
     usageIndex: new UsageIndex({ roots: layout.sessionRoots, stateFile: path.join(layout.dataDir, 'usage-index.json') }),
     createToolEventCapture: calls => new AutoCapture({ roots: layout.sessionRoots, stateFile: path.join(layout.dataDir, 'auto-capture.json'), calls }),
+    // Codex keeps importing the legacy in-package .local directory (default source) on first start.
+    dataInitialization: { host: 'codex' },
+    diagnosticProfile: null,
   };
 }

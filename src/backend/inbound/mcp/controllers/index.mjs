@@ -19,7 +19,7 @@ export function createControllers(services) {
           const { inventory: result, status, fresh } = await pluginStatus.check({ includeReport, days });
           return { content: [text(fresh ? `已读取 ${status.plugins.length} 条插件安装记录；未匹配缓存不等于未安装。` : '插件安装状态核验失败；已返回本地候选比较，旧状态可能过期。')], structuredContent: result };
         } catch {
-          return failure('无法读取插件安装清单。请检查 Codex CLI 是否支持 plugin/installed 及本地安装状态；保留现有清单，不推断安装状态。');
+          return failure('无法读取插件安装清单。请检查宿主 CLI（Codex：app-server plugin/installed；Claude Code：claude plugin list --json）及本地安装状态；保留现有清单，不推断安装状态。');
         }
       },
     },
@@ -31,7 +31,7 @@ export function createControllers(services) {
           const summary = `${report.skills.length} 组 Skill 候选（其中 ${report.skills.filter(g => g.directoryEqual).length} 组目录完全相同），${report.plugins.length} 组插件版本候选；候选不授权删除。`;
           return { content: [text(fresh ? summary : `插件安装状态核验失败，旧状态可能过期。${summary}`)], structuredContent: result };
         } catch {
-          return failure('无法生成冗余报告。请检查本地技能目录权限与 Codex CLI；原有数据未修改。');
+          return failure('无法生成冗余报告。请检查本地技能目录权限与宿主 CLI；原有数据未修改。');
         }
       },
     },

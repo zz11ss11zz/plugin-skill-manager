@@ -48,24 +48,36 @@ export function createManagementPanel(root, vm, initialLocale = 'zh') {
     const node = el('button', label); node.type = 'button'; node.disabled = disabled || S().busy;
     node.addEventListener('click', action); return node;
   }
+  // Every state change rebuilds the body; stable keys let keyboard focus return to the same control.
+  const keyed = (node, key) => { node.setAttribute('data-focus-key', key); return node; };
+  // Labelled button rows are announced as groups ("Inventory type, group") rather than loose buttons.
+  const buttonGroup = (cls, label) => { const node = el('div', '', cls); node.setAttribute('role', 'group'); node.setAttribute('aria-label', label); return node; };
+  let shownPlan = null, queueFocus = null;
   function renderFeedback() {
     const f = S().feedback;
     feedback.textContent = !f ? '' : f.kind === 'working' ? text('正在处理…', 'Working…') : f.kind === 'done' ? text('已完成。', 'Done.')
       : text('操作未完成：', 'Action not completed: ') + errorText(f, text('操作失败', 'Operation failed'));
+    feedback.setAttribute('data-kind', f?.kind || '');
+    // A finished management action is not news on the Activity page; work in progress and failures stay visible.
+    feedback.hidden = f?.kind === 'done' && S().view === 'activity';
   }
   function renderNav() {
     nav.setAttribute('aria-label', text('管理器页面', 'Manager views'));
     nav.replaceChildren();
     for (const [id, label] of [['activity', text('活动', 'Activity')], ['manage', text('管理', 'Manage')]]) {
-      const tab = button(label, () => vm.showPage(id));
+      const tab = keyed(button(label, () => vm.showPage(id)), `page:${id}`);
       tab.setAttribute('aria-pressed', String(S().view === id)); nav.append(tab);
     }
     activity.hidden = S().view !== 'activity'; body.hidden = S().view === 'activity';
   }
   function renderPlan() {
     const plan = S().plan;
-    if (!plan) return;
+    if (!plan) { shownPlan = null; return; }
     const block = el('section', '', 'manager-plan'); block.setAttribute('aria-label', text('操作预览', 'Operation preview'));
+    // The preview is requested from a row far down the list; bring it into view once, without
+    // focusing the confirm button (Enter must never confirm by accident).
+    const planId = plan.token ?? `${plan.action}:${plan.title}`;
+    if (planId !== shownPlan) { shownPlan = planId; block.tabIndex = -1; queueFocus = block; }
     block.append(el('h3', `${text('操作预览', 'Operation preview')}: ${plan.title}`));
     const from = plan.action === 'archive' ? plan.original : plan.destination, to = plan.action === 'archive' ? plan.destination : plan.original;
     block.append(el('p', text('从：', 'From: ') + from), el('p', text('到：', 'To: ') + to));
@@ -111,14 +123,13 @@ export function createManagementPanel(root, vm, initialLocale = 'zh') {
     return ({personal:text('个人技能', 'Personal skills'),system:text('系统技能', 'System skills'),plugins:text('插件缓存中的技能', 'Skills in plugin cache'),other:text('其他来源', 'Other sources'),'':text('全部 Skill', 'All Skills')})[group];
   }
   function renderSources() {
-    const summary = el('div', '', 'manager-actions inventory-filters');
-    summary.setAttribute('aria-label', text('按来源查看 Skill', 'Browse Skills by source'));
+    const summary = buttonGroup('manager-actions inventory-filters', text('按来源查看 Skill', 'Browse Skills by source'));
     for (const { group, total } of vm.sourceGroups()) {
       const label = group ? groupLabel(group) : text('合计', 'Total');
-      const action = button('', () => {
+      const action = keyed(button('', () => {
         vm.selectSource(group);
         body.querySelector?.(`[data-source="${group}"]`)?.focus();
-      });
+      }), `source:${group}`);
       action.className = 'source-choice'; action.setAttribute('data-source', group);
       action.setAttribute('aria-pressed', String(S().source === group));
       action.setAttribute('aria-label', text(`${label}，${total} 个 Skill 文件`, `${label}, ${total} Skill ${total === 1 ? 'file' : 'files'}`));
@@ -133,12 +144,12 @@ export function createManagementPanel(root, vm, initialLocale = 'zh') {
   }
   function renderPlugins() {
     const { data, pluginFilter, pluginSearch } = S(), entries = vm.pluginEntries(), verified = Boolean(data?.pluginRegistry);
-    const summary = el('div', '', 'manager-actions inventory-filters');
-    summary.setAttribute('aria-label', text('插件状态筛选', 'Filter plugin status'));
+    const summary = buttonGroup('manager-actions inventory-filters', text('插件状态筛选', 'Filter plugin status'));
     for (const state of ['', 'enabled', 'disabled', 'unknown', 'cache']) {
       const count = entries.filter(p => state ? p.state === state : p.records.length).length;
       const label = state ? pluginStateLabel(state) : text('已安装', 'Installed');
-      const action = button(`${label} · ${!verified && state !== 'cache' ? '—' : count}`, () => vm.selectPluginFilter(state));
+      const action = keyed(button(`${label} · ${!verified && state !== 'cache' ? '—' : count}`, () => vm.selectPluginFilter(state)), `plugin-filter:${state}`);
+      if (!verified && state !== 'cache') action.title = text('安装清单尚未核验；未知数量不记为零。', 'Installation inventory is unverified; unknown counts are not zero.');
       action.setAttribute('aria-pressed', String(pluginFilter === state));
       action.setAttribute('data-plugin-filter', state); summary.append(action);
     }
@@ -223,10 +234,10 @@ export function createManagementPanel(root, vm, initialLocale = 'zh') {
     body.append(el('p', text(`核验时间：${report.checkedAt} · 纳入 ${report.scope?.eligiblePlugins??0} 个插件、${report.scope?.eligibleSkills??0} 个 Skill、${report.scope?.components??0} 个内部组件；候选完整目录比对 ${report.limits.directoriesScanned} 个`, `Checked: ${report.checkedAt} · ${report.scope?.eligiblePlugins??0} plugins, ${report.scope?.eligibleSkills??0} Skills and ${report.scope?.components??0} internal components included; ${report.limits.directoriesScanned} candidate directories compared`), 'manager-meta'));
     if(report.scope?.componentIssues?.length)body.append(el('p',text(`内部组件扫描存在 ${report.scope.componentIssues.length} 处读取失败或范围限制；候选结果不完整。`,`Internal component scan has ${report.scope.componentIssues.length} read issues or scope limits; candidate coverage is incomplete.`)));
     const types = isSkill ? [['documents',text('相同文档','Identical documents')],['names',text('同名差异','Same-name differences')],['overlap',text('功能重叠线索','Overlap clues')]] : [['versions',text('来源／版本候选','Source / version candidates')]];
-    const filters=el('div','','manager-actions report-filters');
+    const filters=buttonGroup('manager-actions report-filters',text('候选筛选','Candidate filters'));
     for (const [id,label] of [['',text('全部','All')],...types,['inactive',text('闲置待评估','Inactivity review')],['insufficient',text('记录不足','Insufficient history')],['deferred',text('本次暂缓','Deferred this session')]]) {
       const count = reportView.count(id);
-      const b=button(`${label} · ${count}`,()=>vm.selectReportFilter(id)); b.setAttribute('aria-pressed',String(reportFilter===id));filters.append(b);
+      const b=keyed(button(`${label} · ${count}`,()=>vm.selectReportFilter(id)),`report-filter:${id}`); b.setAttribute('aria-pressed',String(reportFilter===id));filters.append(b);
     }
     body.append(filters);
     const renderIdle=(items)=>{
@@ -318,25 +329,39 @@ export function createManagementPanel(root, vm, initialLocale = 'zh') {
       el('p',text(`最多显示 50 组、每组 20 个实例，比较 40 个目录。当前技能组 ${report.limits.shownSkillGroups}/${report.limits.skillGroups}；暂缓仅作用于当前面板，已核验内容变化后重新展示。`,`Up to 50 groups, 20 instances per group and 40 directories. Skill groups shown: ${report.limits.shownSkillGroups}/${report.limits.skillGroups}. Deferral lasts for this panel; changes in verified content restore visibility.`)),
       el('p',text('功能重叠按描述词语或明确的中英文任务词汇筛选，最多比较 500 项；不是语义等价或可替代性结论。内部工作流只作为父 Skill 的组件，不是额外安装项。','Overlap uses description terms or explicit bilingual task vocabulary from up to 500 items, not semantic equivalence or substitutability. Internal workflows are parent Skill components, not additional installations.')));body.append(scope);
   }
+  let pendingFocus = null;
   function render() {
+    const active = document.activeElement, lost = !active || active === document.body;
+    // While an action runs its controls are disabled; keep the key until they return, unless the
+    // user has moved focus elsewhere in the meantime.
+    const focusKey = active && root.contains?.(active) ? active.getAttribute?.('data-focus-key') : lost ? pendingFocus : null;
+    queueFocus = null; pendingFocus = null;
+    draw();
+    if (queueFocus) queueFocus.focus?.();
+    else if (focusKey) {
+      const target = root.querySelector?.(`[data-focus-key="${focusKey}"]`);
+      if (target?.disabled) pendingFocus = focusKey;
+      else target?.focus?.({ preventScroll: true });
+    }
+  }
+  function draw() {
     const { view, section, inventoryKind, data, search } = S(), loading = S().check.loading;
     renderNav(); renderFeedback(); body.replaceChildren(); if (view === 'activity') return;
     const toolbar = el('div', '', 'manager-toolbar'), actions = el('div', '', 'manager-actions');
     actions.append(button(loading ? text('刷新中…', 'Refreshing…') : section==='redundancy'?text('刷新报告','Refresh report'):text('刷新清单', 'Refresh inventory'), () => vm.check(true), loading));
-    const sections = el('div', '', 'manager-actions manager-sections');
-    sections.setAttribute('aria-label', text('管理视图', 'Management view'));
+    // View switches share one row on wide windows and wrap as two compact segments in a narrow sidebar.
+    const switches = el('div', '', 'manager-switches');
+    const sections = buttonGroup('manager-actions manager-sections', text('管理视图', 'Management view'));
     for (const [id, label] of [['inventory',text('清单','Inventory')],['redundancy',text('冗余候选','Redundancy candidates')]]) {
-      const tab = button(label, () => vm.showSection(id));
+      const tab = keyed(button(label, () => vm.showSection(id)), `section:${id}`);
       tab.setAttribute('aria-pressed', String(section===id)); sections.append(tab);
     }
-    body.append(sections);
-    const tabs = el('div', '', 'manager-actions');
-    tabs.setAttribute('aria-label', text('清单类型', 'Inventory type'));
+    const tabs = buttonGroup('manager-actions', text('清单类型', 'Inventory type'));
     for (const [kind, label] of [['plugins', text('插件', 'Plugins')], ['skills', text('技能', 'Skills')]]) {
-      const action = button(label, () => vm.showKind(kind));
+      const action = keyed(button(label, () => vm.showKind(kind)), `kind:${kind}`);
       action.setAttribute('aria-pressed', String(inventoryKind === kind)); tabs.append(action);
     }
-    body.append(tabs);
+    switches.append(sections, tabs); body.append(switches);
     toolbar.append(el('h2', section === 'redundancy' ? (inventoryKind === 'plugins' ? text('插件冗余候选','Plugin redundancy candidates') : text('技能冗余候选','Skill redundancy candidates')) : inventoryKind === 'plugins' ? text('插件清单', 'Plugin inventory') : text('技能清单', 'Skill inventory')), actions); body.append(toolbar);
     renderCheck();
     if (section === 'redundancy') { renderPlan(); renderReport(); return; }
